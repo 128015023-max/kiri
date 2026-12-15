@@ -1,0 +1,4 @@
+kiri_project/
+__pycache__/
+*.pyc
+node_modules/
