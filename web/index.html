@@ -50,11 +50,13 @@ textarea{flex:1;resize:none;height:46px;font:inherit;color:var(--text);backgroun
 textarea:focus,button:focus-visible{outline:2px solid var(--red);outline-offset:1px}
 .think{color:var(--muted);font-style:italic}
 a{color:var(--mint)}
+#ai{display:flex;gap:.3rem;align-items:center;flex-wrap:wrap}#ai button{font-size:.8rem;padding:.25rem .65rem;border-radius:999px;color:var(--muted)}
+#ai button.on{background:var(--mint);border-color:var(--mint);color:#06231a;font-weight:700}#ai button.rest{border-style:dashed}#ai .note{font-size:.78rem;color:var(--gold);margin-left:.4rem}
 @media (max-width:1000px){body{height:auto}main{display:block}#media,#chat{border:0}#chat{min-height:520px}}
 </style>
 </head>
 <body>
-<header><div class="logo"><span class="slash"></span>Kiri</div><span class="tag">Edit video by chatting</span><span class="grow"></span><button id="undo" disabled>Undo</button></header>
+<header><div class="logo"><span class="slash"></span>Kiri</div><span class="tag">Edit video by chatting</span><span class="grow"></span><div id="ai" title="Which AI answers your chat"></div><button id="undo" disabled>Undo</button></header>
 <main>
   <aside id="media">
     <h2>Media</h2>
@@ -142,14 +144,28 @@ $("drop").addEventListener("drop", e => uploadAll([...e.dataTransfer.files]));
 $("form").onsubmit = async e => {
   e.preventDefault(); const text = $("msg").value.trim(); if (!text) return; $("msg").value = ""; $("send").disabled = true;
   $("log").append(h("div", { class: "msg user" }, text), h("div", { class: "msg assistant think", id: "thinking" }, "Kiri is thinking…")); $("log").scrollTop = 1e9;
-  try { draw(await api("/api/chat", { message: text })); } catch (err) { $("thinking")?.remove(); $("log").append(h("div", { class: "msg assistant" }, "Something went wrong: " + err.message)); }
+  try { draw(await api("/api/chat", { message: text })); loadAI(); } catch (err) { $("thinking")?.remove(); $("log").append(h("div", { class: "msg assistant" }, "Something went wrong: " + err.message)); }
   $("send").disabled = false;
 };
 $("msg").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } });
 $("undo").onclick = () => api("/api/undo", {}).then(draw);
 const render = q => api("/api/render", { quality: q }).then(draw).catch(e => alert(e.message));
 $("prev").onclick = () => render("preview"); $("final").onclick = () => render("final");
-refresh();
+
+// ----- which AI answers (one setting, shown as buttons) -----
+function drawAI(s) {
+  if (!s.providers.length) { $("ai").replaceChildren(); return; }
+  const btn = (id, label, ok, title) => { const b = h("button", { type: "button", class: (s.mode === id ? "on " : "") + (title.startsWith("Resting") ? "rest" : ""), title }, label);
+    b.disabled = !ok; b.onclick = () => api("/api/settings", { mode: id }).then(drawAI).catch(e => alert(e.message)); return b; };
+  const shown = s.providers.filter(p => p.ready || ["groq", "openrouter", "nim", "claude"].includes(p.id));
+  $("ai").replaceChildren(h("span", { class: "hint" }, "AI"), btn("auto", "Auto", true, "Free providers in turn; switches when one runs out"),
+    ...shown.map(p => btn(p.id, p.name + (p.paid ? " (paid)" : "") + (p.cooldown ? " · " + p.cooldown + "s" : ""), p.ready,
+      p.ready ? (p.cooldown ? "Resting after its limit, back in " + p.cooldown + "s" : p.model) : "Not set up: " + p.hint)),
+    ...(s.note ? [h("span", { class: "note" }, s.note)] : s.last ? [h("span", { class: "hint" }, "last: " + (s.providers.find(p => p.id === s.last) || {}).name)] : []));
+}
+const loadAI = () => api("/api/settings").then(drawAI).catch(() => {});
+setInterval(loadAI, 5000);
+refresh(); loadAI();
 </script>
 </body>
 </html>

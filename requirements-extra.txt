@@ -1,3 +1,4 @@
 # Optional extras (install only what you need):
 faster-whisper>=1.0   # speech-to-text for captions, cutting mistakes, highlights
 edge-tts>=6.1         # AI voice-over
+anthropic>=0.40     # only if you want the paid Claude button

@@ -8,7 +8,7 @@ import unittest
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
-from kiri import ffx
+from kiri import ffx, llm, planner
 from kiri.server import State, make_app
 
 HAVE_FF = ffx.available()
@@ -125,6 +125,28 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await self.client.post(self.q("/api/render"), json={"quality": "preview"})
         j = await (await self.client.get(self.q("/api/project"))).json()
         self.assertEqual(j["job"]["status"], "error")
+
+    async def test_provider_setting_and_automatic_switch_through_chat(self):
+        class P(llm.Provider):
+            paid = False
+            model = "m"
+            def __init__(s, id, reply): s.id, s.name, s.reply = id, id.title(), reply
+            ready = property(lambda s: True)
+            def call(s, system, messages, max_tokens):
+                if isinstance(s.reply, Exception): raise s.reply
+                return s.reply
+        ch = llm.Chain([P("groq", llm.RateLimited("429", 30)), P("nim", '{"reply": "Warmed.", "ops": []}')])
+        self.state.planner = planner.Planner(chain=ch)
+        s = await (await self.client.get(self.q("/api/settings"))).json()
+        self.assertEqual((s["mode"], [p["id"] for p in s["providers"]]), ("auto", ["groq", "nim"]))
+        await self.upload()
+        j = await (await self.client.post(self.q("/api/chat"), json={"message": "warm it"})).json()
+        self.assertEqual(j["reply"], "Warmed.")                                       # Groq was limited, NIM answered
+        s = await (await self.client.get(self.q("/api/settings"))).json()
+        self.assertEqual((s["last"], s["providers"][0]["cooldown"] > 0, "Groq hit its limit" in s["note"]), ("nim", True, True))
+        r = await self.client.post(self.q("/api/settings"), json={"mode": "groq"}); self.assertEqual((await r.json())["mode"], "groq")
+        self.assertEqual((await self.client.post(self.q("/api/settings"), json={"mode": "bogus"})).status, 400)
+        self.assertEqual((await self.client.get("/api/settings")).status, 403)
 
 
 def tearDownModule():

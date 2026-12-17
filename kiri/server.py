@@ -175,6 +175,20 @@ def make_app(state, token):
         await loop_run(do)
         return await ok()
 
+    async def settings_get(request):
+        chain = getattr(state.planner, "chain", None)
+        return web.json_response(chain.status() if chain else {"mode": "auto", "last": None, "note": "", "providers": []})
+
+    async def settings_set(request):
+        chain = getattr(state.planner, "chain", None)
+        if chain is None:
+            raise web.HTTPBadRequest(text="This planner has no provider setting.")
+        try:
+            chain.set_mode(str((await request.json()).get("mode", "")))
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=str(e))
+        return web.json_response(chain.status())
+
     async def start_render(request):
         q = (await request.json()).get("quality", "preview")
         if q not in ("preview", "final"):
@@ -212,6 +226,6 @@ def make_app(state, token):
 
     app = web.Application(middlewares=[auth])
     app.add_routes([web.get("/", index), web.get("/api/project", project), web.post("/api/upload", upload), web.post("/api/chat", chat),
-                    web.post("/api/undo", undo), web.post("/api/render", start_render), web.get("/api/video", video),
+                    web.post("/api/undo", undo), web.get("/api/settings", settings_get), web.post("/api/settings", settings_set), web.post("/api/render", start_render), web.get("/api/video", video),
                     web.get("/api/credits", credits), web.get("/api/thumb", thumb)])
     return app

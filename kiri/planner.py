@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from . import ops
+from . import llm, ops
 
 SYSTEM = """You are Kiri, the editing brain of a video editor. The user chats with you and uploads clips. You do NOT edit video yourself:
 you answer with a JSON object naming editing operations, and the editor runs them.
@@ -34,24 +34,16 @@ def parse_json(text):
 
 
 class Planner:
-    def __init__(self, client=None, model=None):
+    def __init__(self, client=None, model=None, chain=None):
         self.model = model or os.environ.get("KIRI_MODEL", "claude-sonnet-5-5")
-        self.client = client
-
-    def _client(self):
-        if self.client is None:
-            try:
-                import anthropic
-            except ImportError:
-                raise RuntimeError("The AI needs the anthropic package: run  pip install anthropic")
-            if not os.environ.get("ANTHROPIC_API_KEY"):
-                raise RuntimeError("Set the ANTHROPIC_API_KEY environment variable first (create a key at console.anthropic.com).")
-            self.client = anthropic.Anthropic()
-        return self.client
+        self.client = client                         # optional ready-made Anthropic-style client (used by tests)
+        self.chain = chain or llm.Chain()            # otherwise the provider setting decides who answers
 
     def _ask(self, system, messages, max_tokens=3000):
-        r = self._client().messages.create(model=self.model, max_tokens=max_tokens, system=system, messages=messages)
-        return "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
+        if self.client is not None:
+            r = self.client.messages.create(model=self.model, max_tokens=max_tokens, system=system, messages=messages)
+            return "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
+        return self.chain.complete(system, messages, max_tokens)
 
     def plan(self, message, state, history=()):
         user = ("PROJECT STATE (data):\n```json\n" + json.dumps(state, ensure_ascii=False)[:60000] + "\n```\n\nUSER REQUEST: " + message)
